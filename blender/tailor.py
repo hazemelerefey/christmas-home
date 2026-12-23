@@ -67,34 +67,152 @@ def smooth(P, F, it, keep=None, k=.5):
     for _ in range(it):
         s = np.zeros((n, 3)); c = np.zeros(n); np.add.at(s, e[:, 0], P[e[:, 1]]); np.add.at(c, e[:, 0], 1); Q = P + (s / c[:, None] - P) * k; P = Q if keep is None else np.where(keep[:, None], P, Q)
     return P
-def top(neck=6, sleeve=1, hem=.74, chest=(.215, .175), arm=(.105, .078), flare=0, drop=.10, split=0, hemrows=None):
-    """a shirt-like piece: neck ring, sleeve end ring, hem height, half width and half depth of the body, sleeve half height at shoulder and cuff"""
-    out = set().union(*NECK[:neck]) | set().union(*WL[:sleeve], *WR[:sleeve]) if sleeve else set().union(*NECK[:neck]); y = V[TF][:, :, 1]; arm_ = (TW[:, [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]].sum(1) > .5); keep = [k for k, q in enumerate(TF) if not (set(q) & out) and (y[k].min() > .925 or arm_[q].any() and y[k].mean() > .9 and abs(V[q][:, 0]).min() > .24)]
-    F = TF[keep]; F, P, W, src = compact(F, V, TW); a = np.zeros(len(P)); armw = W[:, [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]].sum(1); tag = np.zeros(len(F), int)
-    Q = P.copy(); tors = P.copy(); k = np.clip((1.47 - P[:, 1]) / .16, 0, 1); k = k * k * (3 - 2 * k); cy = -.012; r = np.sqrt((P[:, 0] / chest[0]) ** 2 + ((P[:, 2] - cy) / chest[1]) ** 2) + 1e-6; g = np.maximum(1, (1 + flare * np.clip(1.35 - P[:, 1], 0, .5)) / r); tors[:, 0] = P[:, 0] * (1 + (g - 1) * k); tors[:, 2] = cy + (P[:, 2] - cy) * (1 + (g - 1) * k)
-    slv = P.copy(); dist = np.zeros(len(P))
+def borders(F):
+    b = collections.Counter(tuple(sorted((int(q[i]), int(q[(i + 1) % 4])))) for q in F for i in range(4)); return [e for e, n in b.items() if n == 1]
+def loops(F):
+    nb = collections.defaultdict(list); out = []; seen = set()
+    for i, j in borders(F): nb[i].append(j); nb[j].append(i)
+    for s0 in nb:
+        if s0 in seen: continue
+        r = [s0]; seen.add(s0)
+        while True:
+            nx = [v for v in nb[r[-1]] if v not in seen]
+            if not nx: break
+            r.append(nx[0]); seen.add(nx[0])
+        out.append(r)
+    return out
+def orient(ring, Q): # going round so that quads hung below it face outwards
+    c = Q[ring].mean(0); s = sum(np.cross(Q[ring[(i + 1) % len(ring)]] - Q[ring[i]], [0, -1, 0]) @ (Q[ring[i]] - c) for i in range(len(ring))); return ring if s > 0 else ring[::-1]
+def arc(a, b, n=720): # arc length around an ellipse from its front (z+) by angle
+    t = np.linspace(-np.pi, np.pi, n + 1); x, z = a * np.sin(t), b * np.cos(t); d = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(z)))]; return t, d - d[n // 2]
+def top(neck=6, sleeve=0, hem=((0, 60, 95, 130, 180), (.76, .80, .84, .80, .74)), chest=(.250, .172), arm=(.092, .072), cuff=.040, long=1.10, drop=.10, split=0., gather=.055, cy=-.008):
+    """a shirt: rings of neck left out, hem heights by angle, half width and depth of the body, sleeve radii, cuff radius, sleeve length factor, how far down the arm the sleeve seam sits, front opening up to a height"""
+    out = set().union(*NECK[:neck]) | (set().union(*WL[:sleeve], *WR[:sleeve]) if sleeve else set()); AB = [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]; arm_ = TW[:, AB].sum(1) > .5; y = V[TF][:, :, 1]
+    keep = [k for k, q in enumerate(TF) if not (set(q) & out) and (y[k].min() > .925 or arm_[q].any() and abs(V[q][:, 0]).min() > .24)]; F, P, W, src = compact(TF[keep], V, TW); armw = W[:, AB].sum(1); bv = np.zeros(len(P), bool); bv[np.unique(borders(F))] = 1
+    k = np.clip((1.52 - P[:, 1]) / .34, 0, 1); k = k * k * (3 - 2 * k); r = np.sqrt((P[:, 0] / chest[0]) ** 2 + ((P[:, 2] - cy) / chest[1]) ** 2) + 1e-6; g = np.minimum(1 / r, 2.2); tors = P.copy(); tors[:, 0] = P[:, 0] * (1 + (g - 1) * k); tors[:, 2] = cy + (P[:, 2] - cy) * (1 + (g - 1) * k)
+    slv = P.copy(); dist = np.zeros(len(P)); axis = np.zeros((len(P), 3)); lmax = 0
     for s in (1, -1):
-        m = P[:, 0] * s > .1; q, l = arm_axis(P[m], s); v = P[m] - q; rr = np.linalg.norm(v, axis=1, keepdims=True); L = l.max(); want = arm[0] + (arm[1] - arm[0]) * np.clip(l / L, 0, 1)[:, None]; slv[m] = q + v / np.maximum(rr, 1e-6) * np.maximum(rr + .004, want); dist[m] = l
-    w = np.clip((armw - .15) / .7, 0, 1)[:, None]; w = w * w * (3 - 2 * w); Q = tors * (1 - w) + slv * w; b = collections.Counter(tuple(sorted((int(q[i]), int(q[(i + 1) % 4])))) for q in F for i in range(4)); be = [e for e, n in b.items() if n == 1]; bv = np.zeros(len(P), bool); bv[np.unique(be)] = 1; Q = smooth(Q, F, 6, bv)
-    # panels: 0 front, 1 back, 2 left sleeve, 3 right sleeve
-    c = Q[F].mean(1); dd = dist[F].mean(1); aw = armw[F].mean(1); tag = np.where(aw * (dd > drop) > .5, np.where(c[:, 0] > 0, 2, 3), np.where(P[F].mean(1)[:, 2] > .004, 0, 1))
-    # the body goes straight down from the hips to the hem
-    low = [e for e in be if P[list(e), 1].max() < 1.05 and abs(P[list(e), 0]).max() < .23]; nb = collections.defaultdict(list)
-    for i, j in low: nb[i].append(j); nb[j].append(i)
-    ring = [low[0][0]]; 
-    while True:
-        nx = [v for v in nb[ring[-1]] if v not in ring[-2:]]; 
-        if not nx or nx[0] == ring[0]: break
-        ring.append(nx[0])
-    if Q[ring[0]][0] * 0 + np.cross(Q[ring[1]] - Q[ring[0]], [0, -1, 0]) @ (Q[ring[0]] - [0, Q[ring[0]][1], 0]) < 0: ring = ring[::-1]
-    y0 = Q[ring, 1].mean(); nr = hemrows or max(1, round((y0 - hem) / .028)); ids = [ring]; Fs, Ts = [F], [tag]; owner = {}
-    for q, t in zip(F, tag):
-        for i in range(4): owner[(int(q[i]), int(q[(i + 1) % 4]))] = t; owner[(int(q[(i + 1) % 4]), int(q[i]))] = t
+        m = P[:, 0] * s > .1; q, l = arm_axis(P[m], s); lmax = L = l.max(); v = P[m] - q; rr = np.linalg.norm(v, axis=1, keepdims=True); t = np.clip(l / L, 0, 1); want = arm[0] + (arm[1] - arm[0]) * t
+        if cuff: want = np.where(l > L - gather, cuff, want)
+        slv[m] = q + v / np.maximum(rr, 1e-6) * np.maximum(rr + .003, want[:, None]); dist[m] = l; f = '.L' if s > 0 else '.R'; d = RIG.J['hand' + f] - RIG.J['fore' + f]; axis[m] = d / np.linalg.norm(d)
+    w = np.clip((armw - .15) / .7, 0, 1)[:, None]; w = w * w * (3 - 2 * w); Q = tors * (1 - w) + slv * w; soft = dist < lmax - gather - .03; Q = np.where(soft[:, None], smooth(Q, F, 5, bv), Q); L0 = .16; R = Q + axis * (np.clip(np.minimum(dist, lmax - gather) - L0, 0, 9) * (long - 1))[:, None] * w
+    c = Q[F].mean(1); dd = dist[F].mean(1); aw = armw[F].mean(1); tag = np.where(aw * (dd > drop) > .5, np.where(c[:, 0] > 0, 2, 3), np.where(P[F].mean(1)[:, 2] > .004, 0, 1)); tag = np.where((tag > 1) & cuff_(dd, lmax, gather, cuff), tag + 2, tag); tag = columns(F, P, tag, 1.27, most=1)
+    ring = orient(max((l for l in loops(F) if P[l, 1].mean() < 1.05), key=len), Q); t, d = arc(*chest); ang = np.arctan2(Q[ring, 0] / chest[0], (Q[ring, 2] - cy) / chest[1]); Q[ring, 0] = chest[0] * np.sin(ang); Q[ring, 2] = cy + chest[1] * np.cos(ang); R[ring] = Q[ring]
+    own = {}; 
+    for q, tg in zip(F, tag):
+        for i in range(4): own[tuple(sorted((int(q[i]), int(q[(i + 1) % 4]))))] = tg
+    n = len(ring); hy = np.interp(np.degrees(np.abs(ang)), *hem) if not np.isscalar(hem) else np.full(n, hem); nr = max(1, round((Q[ring, 1].mean() - hy.mean()) / .028)); prev = ring; Fs, Ts = [F], [tag]
     for r_ in range(1, nr + 1):
-        t = r_ / nr; base = Q[ring]; p = base.copy(); p[:, 1] = base[:, 1] * (1 - t) + (hem if np.isscalar(hem) else np.interp(np.degrees(np.arctan2(np.abs(base[:, 0]), base[:, 2])), *hem)) * t; Q = np.vstack([Q, p]); ids.append(list(range(len(Q) - len(ring), len(Q)))); W = np.vstack([W, W[ring]]); n = len(ring); q = [[ids[-2][i], ids[-2][(i + 1) % n], ids[-1][(i + 1) % n], ids[-1][i]] for i in range(n)]; Fs.append(np.array(q)); Ts.append(np.array([owner[(ring[i], ring[(i + 1) % n])] for i in range(n)]))
-    F, tag = np.vstack(Fs), np.concatenate(Ts); return Q, F, W, tag
+        p = Q[ring].copy(); p[:, 1] += (hy - p[:, 1]) * r_ / nr; Q = np.vstack([Q, p]); R = np.vstack([R, p]); W = np.vstack([W, W[ring]]); cur = list(range(len(Q) - n, len(Q))); Fs.append(np.array([[prev[i], prev[(i + 1) % n], cur[(i + 1) % n], cur[i]] for i in range(n)])); Ts.append(np.array([own[tuple(sorted((ring[i], ring[(i + 1) % n])))] for i in range(n)])); prev = cur
+    F, tag = np.vstack(Fs), np.concatenate(Ts)
+    if split:
+        mid = {int(i) for i in np.where((abs(Q[:, 0]) < 1e-4) & (Q[:, 2] > 0) & (Q[:, 1] < split))[0]}; new = {}
+        for q in F:
+            if Q[q].mean(0)[0] < 0 and Q[q].mean(0)[2] > 0:
+                for i in range(4):
+                    if int(q[i]) in mid:
+                        if int(q[i]) not in new: new[int(q[i])] = len(Q) + len(new)
+                        q[i] = new[int(q[i])]
+        o = list(new); Q = np.vstack([Q, Q[o] - [.0015, 0, 0]]); R = np.vstack([R, R[o] - [.0015, 0, 0]]); W = np.vstack([W, W[o]])
+    return Q, R, F, W, tag
+def cuff_(dd, L, g, c): return (dd > L - g) if c else np.zeros(len(dd), bool)
+def columns(F, P, tag, top, axis=(0, 1, 0), most=9): # below a height, strips of quads keep one panel all the way down, so that seams run straight
+    e = collections.defaultdict(list); par = list(range(len(F))); ax = np.array(axis, float); c = P[F].mean(1)[:, 1]
+    def find(i):
+        while par[i] != i: par[i] = par[par[i]]; i = par[i]
+        return i
+    for k, q in enumerate(F):
+        if c[k] > top or tag[k] > most: continue
+        for i in range(4):
+            a, b = int(q[i]), int(q[(i + 1) % 4]); d = P[a] - P[b]
+            if abs(d @ ax) < .5 * np.linalg.norm(d): e[tuple(sorted((a, b)))].append(k)
+    for l in e.values():
+        if len(l) == 2: par[find(l[0])] = find(l[1])
+    g = collections.defaultdict(list); [g[find(k)].append(k) for k in range(len(F)) if c[k] <= top and tag[k] <= most]; tag = tag.copy()
+    for l in g.values(): v = np.bincount(tag[l]); tag[l] = v.argmax()
+    return tag
+def legs(waist=1.035, thigh=.118, knee=.090, hemr=.074, hem=.045, long=1.06, seat=(.205, .155), cy=-.012):
+    """trousers: waist height, radii down the leg, hem height, length factor"""
+    y = V[TF][:, :, 1]; arm_ = TW[:, [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]].sum(1) > .3; keep = [k for k, q in enumerate(TF) if y[k].max() < waist and y[k].min() > .165 and not arm_[q].any()]; F, P, W, src = compact(TF[keep], V, TW); Q = P.copy(); Kn, An = RIG.J['shin.L'][1], .09; bv = np.zeros(len(P), bool); bv[np.unique(borders(F))] = 1
+    lt = P.copy(); 
+    for s in (1, -1):
+        m = P[:, 0] * s > 1e-4; q = leg_axis(P[m], s); v = P[m] - q; v[:, 1] = 0; rr = np.linalg.norm(v, axis=1, keepdims=True); yy = P[m, 1]; want = np.where(yy > Kn, knee + (thigh - knee) * np.clip((yy - Kn) / (.82 - Kn), 0, 1), hemr + (knee - hemr) * np.clip((yy - An) / (Kn - An), 0, 1))[:, None]; lt[m] = q + [0, 0, 0] + v / np.maximum(rr, 1e-6) * np.maximum(rr + .003, want); lt[m, 1] = yy; lt[m, 0] = s * np.maximum(s * lt[m, 0], .004)
+    r = np.sqrt((P[:, 0] / seat[0]) ** 2 + ((P[:, 2] - cy) / seat[1]) ** 2) + 1e-6; g = np.clip(1 / r, 1.0, 1.5); up = P.copy(); up[:, 0] *= g; up[:, 2] = cy + (P[:, 2] - cy) * g; k = np.clip((P[:, 1] - .80) / .12, 0, 1)[:, None]; k = k * k * (3 - 2 * k); Q = lt * (1 - k) + up * k; Q = smooth(Q, F, 4, bv); wr = max(loops(F), key=lambda l: P[l, 1].mean()); a_ = np.arctan2(P[wr, 0] / seat[0], (P[wr, 2] - cy) / seat[1]); Q[wr] = np.c_[.182 * np.sin(a_), np.full(len(wr), waist - .01), cy + .008 + .128 * np.cos(a_)]; Q = smooth(Q, F, 2, bv); R = Q.copy(); c = Q[F].mean(1); ax_ = np.where(P[F].mean(1)[:, :1] > 0, leg_axis(P[F].mean(1), 1), leg_axis(P[F].mean(1), -1))[:, 2]; tag = np.where(P[F].mean(1)[:, 2] > ax_ * np.clip((.95 - c[:, 1]) / .1, 0, 1), np.where(c[:, 0] > 0, 0, 2), np.where(c[:, 0] > 0, 1, 3)); tag = columns(F, P, tag, .84)
+    Fs, Ts = [F], [tag]
+    for l in loops(F):
+        if P[l, 1].mean() > .5: continue
+        ring = orient(l, Q); own = {}
+        for q, tg in zip(F, tag):
+            for i in range(4): own[tuple(sorted((int(q[i]), int(q[(i + 1) % 4]))))] = tg
+        n = len(ring); nr = max(1, round((Q[ring, 1].mean() - hem) / .03)); prev = ring; c = Q[ring].mean(0)
+        for r_ in range(1, nr + 1):
+            p = Q[ring].copy(); p[:, 1] += (hem - p[:, 1]) * r_ / nr; Q = np.vstack([Q, p]); W = np.vstack([W, W[ring]]); cur = list(range(len(Q) - n, len(Q))); Fs.append(np.array([[prev[i], prev[(i + 1) % n], cur[(i + 1) % n], cur[i]] for i in range(n)])); Ts.append(np.array([own[tuple(sorted((ring[i], ring[(i + 1) % n])))] for i in range(n)])); prev = cur
+    F, tag = np.vstack(Fs), np.concatenate(Ts); R = Q.copy(); R[:, 1] = np.where(Q[:, 1] < .8, .8 - (.8 - Q[:, 1]) * long, Q[:, 1]); return Q, R, F, W, tag
 def check(P, F): # all quads wind the same way, outwards
     n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); c = P[F].mean(1); return n, c
+
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+def bvh(P, F): return BVHTree.FromPolygons([tuple(p) for p in P], [tuple(int(i) for i in f) for f in F])
+def outside(P, trees, gap): # nudges cloth points that start inside a body to just outside it
+    P = P.copy()
+    for _ in range(3):
+        for i, p in enumerate(P):
+            for t in trees:
+                q, n, k, d = t.find_nearest(Vector(p), .12)
+                if q is None: continue
+                s = (Vector(p) - q).dot(n)
+                if s < gap and d < .11: P[i] = np.array(q + n * gap); p = P[i]
+    return P
+def weld_split(P, F, W, T, cut): # opens the mesh along a chain of edges: faces on the right side get their own copies
+    return P, F, W, T
+def frame_at(keys, f):
+    for (a, A), (b, B) in zip(keys, keys[1:]):
+        if a <= f <= b: return A if f - a < b - f else B
+    return keys[-1][1]
+class Sim:
+    """one garment on a moving body. solids: list of (faces, function(frame matrices) -> points)"""
+    def __init__(s, P, F, W, solids, keys, pins=None, rest=None, mass=.18, bend=.4, stiff=18, quality=9, selfc=True, thick=.0035, gravity=-9.81, damp=4, fric=12, bone='hips', ramp=8):
+        look.clean(); sc = bpy.context.scene; sc.gravity = (0, gravity, 0); s.F = F; s.keys = keys; end = keys[-1][0]; sc.frame_start = 1; sc.frame_end = end; sc.render.fps = 25
+        for n, (sf, fn, th) in enumerate(solids):
+            o = look.mesh(f'solid{n}', fn(keys[0][1]), sf); o.shape_key_add(name='Basis'); s.moves(o, keys, fn)
+            m = o.modifiers.new('c', 'COLLISION'); o.collision.thickness_outer = th; o.collision.thickness_inner = .02; o.collision.cloth_friction = fric; o.collision.damping = .5; o.collision.use_culling = True
+        g = s.o = look.mesh('cloth', P, F); 
+        if pins is not None:
+            vg = g.vertex_groups.new(name='pin'); [vg.add([int(i)], float(w), 'REPLACE') for i, w in enumerate(pins) if w > 0]
+        c = g.modifiers.new('cloth', 'CLOTH'); t = c.settings; t.quality = quality; t.mass = mass; t.tension_stiffness = t.compression_stiffness = stiff; t.shear_stiffness = stiff * .45; t.bending_model = 'ANGULAR'; t.bending_stiffness = bend; t.tension_damping = t.compression_damping = damp; t.shear_damping = damp; t.bending_damping = .5; t.air_damping = 1.5
+        # the wanted lengths of the cloth come from a resting copy that only moves stiffly with one bone
+        g.shape_key_add(name='Basis'); rest = P if rest is None else rest; X = np.c_[rest, np.ones(len(rest))]; hold = np.zeros(len(P)) if pins is None else pins; stiffly = lambda k: (X @ k[bone].T)[:, :3]; ks = [(1, None)] + [(f, k) for f, k in keys if f >= ramp]
+        if ks[1][0] > ramp + 3 and ramp > 1: ks.insert(1, (ramp, frame_at(keys, ramp)))
+        s.moves(g, ks, lambda k: P if k is None else stiffly(k)); t.use_dynamic_mesh = True
+        if pins is not None: t.vertex_group_mass = 'pin'; t.pin_stiffness = 1.
+        k = c.collision_settings; k.collision_quality = 3; k.distance_min = thick; k.use_self_collision = selfc; k.self_distance_min = thick * .9; k.self_friction = 5; c.point_cache.frame_start = 1; c.point_cache.frame_end = end; s.sc = sc
+    def moves(s, o, keys, fn):
+        for i, (fr, k) in enumerate(keys):
+            q = o.shape_key_add(name=f'k{i}', from_mix=False); q.data.foreach_set('co', fn(k).astype(np.float32).ravel()); q.value = 0
+            for j in range(max(0, i - 1), min(len(keys), i + 2)): q.value = 1. if j == i else 0.; q.keyframe_insert('value', frame=keys[j][0])
+        for fc in curves(o.data.shape_keys.animation_data.action):
+            for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+    def run(s, wanted, say=0):
+        out = {}; t0 = time.time()
+        for f in range(1, s.sc.frame_end + 1):
+            s.sc.frame_set(f)
+            if f in wanted or say and f % say == 0:
+                d = s.o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; a = np.empty(len(d.vertices) * 3, np.float32); d.vertices.foreach_get('co', a); a = a.reshape(-1, 3)
+                if f in wanted: out[wanted[f]] = a.copy()
+                if say and f % say == 0: print('frame', f, round(time.time() - t0, 1), 's  y', a[:, 1].min().round(3), a[:, 1].max().round(3), flush=True)
+        return out
+def curves(act):
+    try: return list(act.fcurves)
+    except AttributeError: return [f for l in act.layers for st in l.strips for b in st.channelbags for f in b.fcurves]
+def keyline(parts, step=4): # parts: (frames, from, to) -> [(frame, matrices)]
+    out = [(1, frame_pose((parts[0][1], parts[0][1], 0)))]; f = 1
+    for n, a, b in parts:
+        if a == b: f += n; out.append((f, frame_pose((b, b, 0)))); continue
+        k = max(2, round(n / step))
+        for i in range(1, k + 1): t = i / k; t = t * t * (3 - 2 * t); out.append((f + round(n * i / k), frame_pose((a, b, t))))
+        f += n
+    return out
 if __name__ == '__main__': # look at the poses
     look.clean(); import os
     c = look.stage((360, 560), 8); c.data.lens = 50; o = None
