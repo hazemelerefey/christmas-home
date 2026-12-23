@@ -12,6 +12,9 @@
     },
     "api/live.js": {
       "maxDuration": 300
+    },
+    "api/selfcheck.js": {
+      "maxDuration": 300
     }
   },
   "rewrites": [
