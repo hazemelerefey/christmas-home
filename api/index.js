@@ -1,5 +1,5 @@
 // The data endpoint. Everything under /api except /api/live lands here.
-import webpush from 'web-push'; import { makeApp } from '../server/app.js'; import { makePush } from '../server/push.js'; import { store, keys } from '../server/live.js';
+import * as webpush from 'web-push'; import { makeApp } from '../server/app.js'; import { makePush } from '../server/push.js'; import { store, keys } from '../server/live.js';
 const E = process.env, home = 'https://' + (E.VERCEL_PROJECT_PRODUCTION_URL || 'localhost'); let app;
 const push = async (...a) => makePush(webpush, { ...(await keys()), subject: home })(...a);
 const out = (status, json) => Response.json(json, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });

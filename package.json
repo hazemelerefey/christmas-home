@@ -8,10 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "server": "node server/local.js",
-    "test": "node --test --test-force-exit test/*.test.js"
+    "test": "node --test --test-force-exit --experimental-test-module-mocks test/*.test.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": "24.x"
   },
   "dependencies": {
     "@fontsource-variable/el-messiri": "^5.3.1",

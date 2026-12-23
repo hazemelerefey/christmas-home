@@ -1,6 +1,6 @@
 // Private file storage: each tree is one private JSON file. Writes only succeed if nobody changed the file in between.
 // Reads that only refresh the screen come from a shared cache, so an open phone costs almost nothing.
-export function blobStore({ get, put, Conflict, cache, ttl = 90 }) {
+export function blobStore({ get, put, Conflict, cache, ttl = 600 }) {
   const path = id => `trees/${id}.json`, key = id => 'tree:' + id; const opt = { access: 'private', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60 };
   const keep = async (id, v) => { if (!cache) return; try { const c = await cache.get(key(id)); if (!c || c.rev <= v.rev) await cache.set(key(id), v, { ttl }); } catch { /* the cache is only a shortcut */ } };
   return {
