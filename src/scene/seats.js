@@ -1,8 +1,8 @@
 // Places to rest: up to five floor cushions in a half circle around the fire, the armchair, and the window.
 import * as THREE from 'three'; import { mat, PBR_FS } from './core.js';
 const HX = 1.05, HZ = -1.42, R = 1.75, face = (x, z, tx = HX, tz = -2.3) => Math.atan2(-(tx - x), -(tz - z));
-const arc = d => { const a = d * Math.PI / 180, x = HX + R * Math.sin(a), z = HZ + R * Math.cos(a); return { x, z, yaw: face(x, z), y: .165, eye: .80, kind: 'cushion', r: .31 }; };
-export const SEATS = { p0: arc(-25), p1: arc(25), p2: arc(0), p3: arc(-50), p4: arc(50), bench: { x: -0.362, z: 11.187, yaw: 2.269, y: -.08, eye: 1.14, gy: -.52, kind: 'chair', r: .5, out: 1 }, chair: { x: 2.14, z: 1.24, yaw: .30, y: .46, eye: 1.10, kind: 'chair', r: .5 } };
+const arc = d => { const a = d * Math.PI / 180, x = HX + R * Math.sin(a), z = HZ + R * Math.cos(a); return { x, z, yaw: face(x, z), y: .165, eye: .93, kind: 'cushion', r: .31 }; };
+export const SEATS = { p0: arc(-25), p1: arc(25), p2: arc(0), p3: arc(-50), p4: arc(50), bench: { x: -0.362, z: 11.187, yaw: 2.269, y: -.08, eye: 1.20, gy: -.52, kind: 'chair', r: .5, out: 1 }, chair: { x: 2.14, z: 1.24, yaw: .30, y: .46, eye: 1.16, kind: 'chair', r: .5 } };
 export const CUSHIONS = ['p0', 'p1', 'p2', 'p3', 'p4'];
 export const WINDOW = { x: -2.9, z: .6, eye: [-2.52, 1.50, .13], yaw: Math.PI / 2, from: [-2.0, .20] };
 export const RUG = { x0: -.45, x1: 2.65, z0: -1.29, z1: .77 };

@@ -85,7 +85,7 @@ def orient(ring, Q): # going round so that quads hung below it face outwards
     c = Q[ring].mean(0); s = sum(np.cross(Q[ring[(i + 1) % len(ring)]] - Q[ring[i]], [0, -1, 0]) @ (Q[ring[i]] - c) for i in range(len(ring))); return ring if s > 0 else ring[::-1]
 def arc(a, b, n=720): # arc length around an ellipse from its front (z+) by angle
     t = np.linspace(-np.pi, np.pi, n + 1); x, z = a * np.sin(t), b * np.cos(t); d = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(z)))]; return t, d - d[n // 2]
-def top(neck=6, sleeve=0, hem=((0, 60, 95, 130, 180), (.76, .80, .84, .80, .74)), chest=(.250, .172), arm=(.092, .072), cuff=.040, long=1.10, drop=.10, split=0., gather=.055, cy=-.008):
+def top(neck=6, sleeve=0, hem=((0, 60, 95, 130, 180), (.76, .80, .84, .80, .74)), chest=(.250, .172), arm=(.092, .072), cuff=.040, long=1.10, drop=.10, split=0., open_=0., wide_=.016, gather=.055, cy=-.008):
     """a shirt: rings of neck left out, hem heights by angle, half width and depth of the body, sleeve radii, cuff radius, sleeve length factor, how far down the arm the sleeve seam sits, front opening up to a height"""
     out = set().union(*NECK[:neck]) | (set().union(*WL[:sleeve], *WR[:sleeve]) if sleeve else set()); AB = [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]; arm_ = TW[:, AB].sum(1) > .5; y = V[TF][:, :, 1]
     keep = [k for k, q in enumerate(TF) if not (set(q) & out) and (y[k].min() > .925 or arm_[q].any() and abs(V[q][:, 0]).min() > .24)]; F, P, W, src = compact(TF[keep], V, TW); armw = W[:, AB].sum(1); bv = np.zeros(len(P), bool); bv[np.unique(borders(F))] = 1
@@ -105,8 +105,8 @@ def top(neck=6, sleeve=0, hem=((0, 60, 95, 130, 180), (.76, .80, .84, .80, .74))
     for r_ in range(1, nr + 1):
         p = Q[ring].copy(); p[:, 1] += (hy - p[:, 1]) * r_ / nr; Q = np.vstack([Q, p]); R = np.vstack([R, p]); W = np.vstack([W, W[ring]]); cur = list(range(len(Q) - n, len(Q))); Fs.append(np.array([[prev[i], prev[(i + 1) % n], cur[(i + 1) % n], cur[i]] for i in range(n)])); Ts.append(np.array([own[tuple(sorted((ring[i], ring[(i + 1) % n])))] for i in range(n)])); prev = cur
     F, tag = np.vstack(Fs), np.concatenate(Ts)
-    if split:
-        mid = {int(i) for i in np.where((abs(Q[:, 0]) < 1e-4) & (Q[:, 2] > 0) & (Q[:, 1] < split))[0]}; new = {}
+    for lo_, hi_ in ([(0, split)] if split else []) + ([(open_, 9)] if open_ else []):
+        mid = {int(i) for i in np.where((abs(Q[:, 0]) < 1e-4) & (Q[:, 2] > 0) & (Q[:, 1] > lo_) & (Q[:, 1] < hi_))[0]}; new = {}
         for q in F:
             if Q[q].mean(0)[0] < 0 and Q[q].mean(0)[2] > 0:
                 for i in range(4):
@@ -114,6 +114,8 @@ def top(neck=6, sleeve=0, hem=((0, 60, 95, 130, 180), (.76, .80, .84, .80, .74))
                         if int(q[i]) not in new: new[int(q[i])] = len(Q) + len(new)
                         q[i] = new[int(q[i])]
         o = list(new); Q = np.vstack([Q, Q[o] - [.0015, 0, 0]]); R = np.vstack([R, R[o] - [.0015, 0, 0]]); W = np.vstack([W, W[o]])
+        if lo_ > 0: # let the collar fall open a little
+            for sg, ids in ((1, o), (-1, list(range(len(Q) - len(o), len(Q))))): Q[ids, 0] += sg * np.clip((Q[ids, 1] - open_) / .07, 0, 1) * wide_
     return Q, R, F, W, tag
 def cuff_(dd, L, g, c): return (dd > L - g) if c else np.zeros(len(dd), bool)
 def columns(F, P, tag, top, axis=(0, 1, 0), most=9): # below a height, strips of quads keep one panel all the way down, so that seams run straight
@@ -131,9 +133,9 @@ def columns(F, P, tag, top, axis=(0, 1, 0), most=9): # below a height, strips of
     g = collections.defaultdict(list); [g[find(k)].append(k) for k in range(len(F)) if c[k] <= top and tag[k] <= most]; tag = tag.copy()
     for l in g.values(): v = np.bincount(tag[l]); tag[l] = v.argmax()
     return tag
-def legs(waist=1.035, thigh=.118, knee=.090, hemr=.074, hem=.045, long=1.06, seat=(.205, .155), cy=-.012):
+def legs(waist=1.035, thigh=.118, knee=.090, hemr=.074, hem=.045, long=1.06, seat=(.205, .155), cy=-.012, low=.165):
     """trousers: waist height, radii down the leg, hem height, length factor"""
-    y = V[TF][:, :, 1]; arm_ = TW[:, [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]].sum(1) > .3; keep = [k for k, q in enumerate(TF) if y[k].max() < waist and y[k].min() > .165 and not arm_[q].any()]; F, P, W, src = compact(TF[keep], V, TW); Q = P.copy(); Kn, An = RIG.J['shin.L'][1], .09; bv = np.zeros(len(P), bool); bv[np.unique(borders(F))] = 1
+    y = V[TF][:, :, 1]; arm_ = TW[:, [RIG.ix[b + d] for b in ('arm', 'fore', 'twist', 'hand') for d in ('.L', '.R')]].sum(1) > .3; keep = [k for k, q in enumerate(TF) if y[k].max() < waist and y[k].min() > low and not arm_[q].any()]; F, P, W, src = compact(TF[keep], V, TW); Q = P.copy(); Kn, An = RIG.J['shin.L'][1], .09; bv = np.zeros(len(P), bool); bv[np.unique(borders(F))] = 1
     lt = P.copy(); 
     for s in (1, -1):
         m = P[:, 0] * s > 1e-4; q = leg_axis(P[m], s); v = P[m] - q; v[:, 1] = 0; rr = np.linalg.norm(v, axis=1, keepdims=True); yy = P[m, 1]; want = np.where(yy > Kn, knee + (thigh - knee) * np.clip((yy - Kn) / (.82 - Kn), 0, 1), hemr + (knee - hemr) * np.clip((yy - An) / (Kn - An), 0, 1))[:, None]; lt[m] = q + [0, 0, 0] + v / np.maximum(rr, 1e-6) * np.maximum(rr + .003, want); lt[m, 1] = yy; lt[m, 0] = s * np.maximum(s * lt[m, 0], .004)

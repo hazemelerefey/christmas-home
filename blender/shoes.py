@@ -12,7 +12,7 @@ def build(kind='derby', tris=1500):
         m = o.modifiers.new(t, t); [setattr(m, a, b) for a, b in k.items()]; dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me
     n = np.array([v.normal[:] for v in o.data.vertices]); p = np.array([v.co[:] for v in o.data.vertices]) + n * .010; o.data.vertices.foreach_set('co', p.astype(np.float32).ravel()); mod('REMESH', mode='VOXEL', voxel_size=.0045); mod('SMOOTH', iterations=26, factor=.5); p, fc = poly(o)
     # lengthen, square and lift the toe box, keep a flat bottom for the sole
-    cx = lambda t: np.interp(t, [0, .3, .7, 1.05], [-.012, -.014, -.010, .004]); SO = .027 if kind != 'slim' else .018; t = (p[:, 2] - z0) / ln; k = np.clip((t - .55) / .4, 0, 1); p[:, 2] += .012 * k; toe = np.clip((t - .72) / .25, 0, 1); p[:, 1] += toe * .009 * (p[:, 1] > .012); p[:, 0] = cx(t) + (p[:, 0] - cx(t)) * (1 - .30 * np.clip((t - .80) / .24, 0, 1) ** 2); p[:, 0] *= 1 + .06 * k; p[:, 1] = np.maximum(p[:, 1], .004) + SO - .004; o.data.vertices.foreach_set('co', p.astype(np.float32).ravel()); mod('SMOOTH', iterations=6, factor=.5)
+    cx = lambda t: np.interp(t, [0, .3, .7, 1.05], [-.012, -.014, -.010, .004]); SO = {'slim': .018, 'runner': .038}.get(kind, .027); t = (p[:, 2] - z0) / ln; k = np.clip((t - .55) / .4, 0, 1); p[:, 2] += .012 * k; toe = np.clip((t - .72) / .25, 0, 1); p[:, 1] += toe * .009 * (p[:, 1] > .012); p[:, 0] = cx(t) + (p[:, 0] - cx(t)) * (1 - .30 * np.clip((t - .80) / .24, 0, 1) ** 2); p[:, 0] *= 1 + .06 * k; p[:, 1] = np.maximum(p[:, 1], .004) + SO - .004; o.data.vertices.foreach_set('co', p.astype(np.float32).ravel()); mod('SMOOTH', iterations=6, factor=.5)
     # cut the opening: a tilted plane at the ankle
     bm = bmesh.new(); bm.from_mesh(o.data); hz = z0 + ln * .30; geo = bm.verts[:] + bm.edges[:] + bm.faces[:]; ah = (.098 if kind != 'boot' else .150); bmesh.ops.bisect_plane(bm, geom=geo, plane_co=(0, ah, hz), plane_no=(0, 1, -.16), clear_outer=True); bm.to_mesh(o.data); bm.free(); up, uf = poly(o); print('upper', len(up)); return o, up, uf, dict(z0=z0, ln=ln, SO=SO, org=org, L=L)
 def tube(path, r, n=6, closed=False, flat=1.):
@@ -48,11 +48,16 @@ def shoe(kind='derby', keep=520):
         pts = np.array(pts); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]; from scipy.interpolate import CubicSpline as CS; c = CS(d, pts); r = [drop_(*c(t), off) for t in np.linspace(0, d[-1], m)]; return [p for p in r if p is not None]
     parts = [] # (points, faces, material): 0 upper, 1 sole, 2 laces, 3 seams, 4 tongue
     m = o.modifiers.new('d', 'DECIMATE'); m.ratio = keep * 2 / sum(len(f) - 2 for f in uf); dg = bpy.context.evaluated_depsgraph_get(); o.data = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); a, f = poly(o); parts.append((a, f, 0))
-    parts.append((*lathe_sole(up, SO, [(0, .001), (.003, .005), (SO * .58, .0055), (SO * .64, .003), (SO * .70, .0055), (SO + .005, .0065), (SO + .008, .003), (SO + .0085, -.006)]), 1))
+    rows = [(0, -.002), (.004, .006), (SO * .30, .0105), (SO * .42, .0085), (SO * .50, .0070), (SO * .62, .0110), (SO * .90, .0095), (SO + .010, .0070), (SO + .016, .0045), (SO + .0165, -.005)] if kind == 'runner' else None
+    parts.append((*lathe_sole(up, SO, rows or [(0, .001), (.003, .005), (SO * .58, .0055), (SO * .64, .003), (SO * .70, .0055), (SO + .005, .0065), (SO + .008, .003), (SO + .0085, -.006)]), 1))
     rim = [v for v in range(len(up)) if False]
     if kind == 'derby':
         parts.append((*tube(line([(-.046, Z(.50)), (-.045, Z(.66)), (-.034, Z(.82)), (-.006, Z(.875)), (.020, Z(.80)), (.029, Z(.66)), (.027, Z(.50))], .0002, 30), .0019, 4), 3)) # apron seam
         for s in (-1, 1): parts.append((*tube(line([(-.011 + s * .013, Z(.62)), (-.011 + s * .026, Z(.60)), (-.012 + s * .036, Z(.50)), (-.012 + s * .041, Z(.42))], .0004, 12), .0015, 4), 3))
+    if kind == 'runner':
+        for y_ in (.0, .012): parts.append((*tube(line([(-.050, Z(.60 + y_)), (-.040, Z(.74 + y_)), (-.010, Z(.80 + y_)), (.022, Z(.73 + y_)), (.034, Z(.60 + y_))], .0004, 26), .0022, 4), 3))
+        for s_ in (-1, 1):
+            for q_ in (0, 1): parts.append((*tube(line([(-.010 + s_ * .020, Z(.60 - q_ * .10)), (-.010 + s_ * .033, Z(.50 - q_ * .10)), (-.011 + s_ * .040, Z(.42 - q_ * .10))], .0006, 12), .0030, 4), 3))
     L = [.64, .58, .52, .46, .405]; w = [.013, .015, .017, .019, .020]
     for i, (t, x) in enumerate(zip(L, w)): # laces
         for s in (-1, 1):

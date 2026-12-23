@@ -12,8 +12,8 @@ def load(i):
         for k,v in p.channels.items(): D[n if v.pixels.ndim==3 else (k.split('.')[-1] if n=='Position' else n)]=v.pixels
     return D
 T=[]
-for i in(0,1):
-    D=load(i); c=np.maximum(0,D['Combined'].astype(np.float32)); a=np.clip(c[...,3:],0,1); rgb=c[...,:3]/np.maximum(a,1e-3); h,w=a.shape[:2]; lo=[[-75,45],[45,165]][i]; ph=lo[0]+(np.arange(w)+.5)/w*120; el=32-(np.arange(h)+.5)/h*52; P,E=np.meshgrid(ph,el); 
+for i in(0,1,2):
+    D=load(i); c=np.maximum(0,D['Combined'].astype(np.float32)); a=np.clip(c[...,3:],0,1); rgb=c[...,:3]/np.maximum(a,1e-3); h,w=a.shape[:2]; lo=[[-75,45],[45,165],[165,285]][i]; ph=lo[0]+(np.arange(w)+.5)/w*120; el=32-(np.arange(h)+.5)/h*52; P,E=np.meshgrid(ph,el); 
     z=np.stack([D[k] for k in 'XYZ'],-1).astype(np.float32) if 'X' in D else D['Position'].astype(np.float32); pz=z[...,2]; d=np.hypot(z[...,0]+1,z[...,1]+10.5); d=np.where(a[...,0]>.01,d,5000)
     fog=1-np.exp(-(d/5200)**1.15); low=(1-np.exp(-np.maximum(0,d-120)/520))*np.exp(-np.maximum(0,pz-LAKE)/34)*.62; f=np.clip(fog+low*(1-fog),0,1)[...,None]
     fc=sky(P,np.maximum(E,.8))*.80+np.array([.03,.04,.06]); lum=rgb.max(-1,keepdims=True); f=f*(1-.55*np.clip((lum-1.2)/3,0,1)); rgb=rgb*(1-f)+fc*f; T.append((rgb,a))
@@ -25,5 +25,5 @@ for i,(rgb,a) in enumerate(T):
 # a plain look at it: tone mapped with the sky behind
 def tone(x): x=x*1.0; return np.clip((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0,1)**(1/2.2)
 L=[]
-for i in(0,1): rgb,a=T[i]; h,w=a.shape[:2]; lo=[[-75,45],[45,165]][i]; P,E=np.meshgrid(lo[0]+(np.arange(w)+.5)/w*120,32-(np.arange(h)+.5)/h*52); s=sky(P,E); L.append(rgb*a+s*(1-a))
+for i in(0,1,2): rgb,a=T[i]; h,w=a.shape[:2]; lo=[[-75,45],[45,165],[165,285]][i]; P,E=np.meshgrid(lo[0]+(np.arange(w)+.5)/w*120,32-(np.arange(h)+.5)/h*52); s=sky(P,E); L.append(rgb*a+s*(1-a))
 Image.fromarray((tone(np.concatenate(L,1))*255).astype(np.uint8)).save('/tmp/far.png')

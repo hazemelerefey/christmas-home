@@ -106,7 +106,7 @@ def paint():
     front = 1.772 - 1.9 * np.clip(x - .035, 0, 1) ** 1.35 * 2.2; scalp = sm(-.006, .008, y - np.where(z > .035, np.interp(x, [0, .03, .055, .068, .08], [1.777, 1.776, 1.762, 1.730, 1.700]), np.interp(z, [-.10, -.05, .0, .035], [1.615, 1.622, 1.68, 1.70]))) * island
     pore = lattice(X, 1500, 1) * .6 + lattice(X, 2600, 2) * .4; mott = noise(X, 90, 3) * .5 + noise(X, 210, 4) * .35 + noise(X, 480, 5) * .25; fine = lattice(X, 800, 7)
     cheek = np.exp(-(((x - .043) / .020) ** 2 + ((y - 1.683) / .016) ** 2)) * (z > .08); nose = np.exp(-((x / .014) ** 2 + ((y - 1.683) / .014) ** 2)) * (z > .14); ears = (isl_mask(uu, vv)) * 1.; lid = np.exp(-(((x - E[0]) / .021) ** 2 + ((y - E[1]) / .013) ** 2)); under = np.exp(-(((x - E[0] - .001) / .015) ** 2 + ((y - E[1] + .017) / .0055) ** 2)); chin = np.exp(-((x / .02) ** 2 + ((y - 1.615) / .014) ** 2)) * (z > .1)
-    blood = .30 + .22 * cheek + .30 * nose + .30 * ears + .16 * lid + .14 * under + .10 * chin + .07 * mott; blood = np.where(island | (ears > 0), blood, .3); blood = blood * (1 - lip) + lip * (.86 + .08 * mott)
+    blood = .30 + .22 * cheek + .30 * nose + .30 * ears + .16 * lid + .14 * under + .10 * chin + .07 * mott; blood = np.where(island | (ears > 0), blood, .3); blood = blood * (1 - lip) + lip * (.74 + .08 * mott)
     shade = .985 + .030 * mott - .055 * sm(.55, .15, pore) * (1 - lip) - .05 * under - .05 * lid + .025 * cheek * 0 - .03 * sm(.62, .8, fine) * .6; shade *= 1 - .20 * lip * (1 - .3 * sm(.4, 1, (vv < v0) * 1.)); shade *= 1 - .45 * sm(.004, -.001, np.abs(vv - v0) - .0012) * (lx < .97) * island; fr = lattice(X, 420, 11); shade -= .10 * sm(.80, .90, fr) * np.exp(-(((x - .035) / .028) ** 2 + ((y - 1.69) / .02) ** 2)) * .8
     # height for the relief: pores, lip lines, fine creases
     hgt = -.9 * sm(.6, .2, pore) * (1 - .6 * lip) * .5 + .35 * (fine - .5) + .8 * lip * np.sin(uu * TX * .42 + mott * 4) * .30 + .5 * mott * .3; crease = sum(np.exp(-((y - (yy + .004 * np.sin(x * 70 + k))) / .0011) ** 2) * sm(.045, .02, x) for k, yy in enumerate((1.752, 1.764))) * (z > .10); hgt -= .8 * crease; shade -= .02 * crease
@@ -123,7 +123,7 @@ def paint():
             for w in range(6): dr.line([tuple(pp[w]), tuple(pp[w + 1])], fill=al, width=3 if w < 3 else 2)
     brow = np.asarray(br.resize((TX, TY), Image.LANCZOS), np.float32) / 255; brow = np.clip(brow + .30 * nd.gaussian_filter(brow, 5), 0, 1); lash = sm(.0012, .0, np.abs(np.hypot((x - E[0]) / 1, 0) * 0 + 9))
     bn = lattice(X, 900, 21); dots = sm(.60, .74, lattice(X, 1900, 22)); B = np.clip(np.maximum(beard * (.45 + .55 * dots), 0), 0, 1); sc = scalp * (.72 + .28 * dots)
-    a = np.stack([np.clip(shade * (.55 + .45 * np.clip(AO * 1.25, 0, 1)), 0, 1), np.clip(blood, 0, 1), np.clip(B * .5 * (1 - scalp) + sc * .5 + .5 * (scalp > .02), 0, 1)], -1); b = np.stack([.5 + nx * .5, .5 + ny * .5, brow], -1)
+    a = np.stack([np.clip(shade * (.55 + .45 * np.clip(AO * 1.25, 0, 1)), 0, 1), np.clip(blood, 0, 1), np.clip(B * (1 - scalp), 0, 1)], -1); b = np.stack([.5 + nx * .5, .5 + ny * .5, np.clip(np.maximum(brow, sc), 0, 1)], -1)
     f = lambda m: Image.fromarray((np.clip(m, 0, 1)[::-1] * 255 + .5).astype(np.uint8))
     f(a).save(OUT + 'skinA.png'); f(b).save(OUT + 'skinB.png'); np.savez(OUT + 'headuv.npz', c=c, uv=uv.reshape(-1, 4, 2), ao=ao); f(np.stack([beard, scalp, lip], -1)).resize((1024, 512)).save('/tmp/masks.png'); return a, b
 def isl_mask(uu, vv): return (uu < .16) & (vv < .20)

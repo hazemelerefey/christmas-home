@@ -1,10 +1,22 @@
 # From simulated cloth to finished clothes: pattern coordinates in metres, seam distances, pockets, plackets, buttons, collars.
 from tailor import *
+def parts_(F, T): # panels, with a front that is open from top to bottom counted as two
+    for t in np.unique(T):
+        k = np.where(T == t)[0]
+        if t > 1: yield t, k; continue
+        par = {int(v): int(v) for v in np.unique(F[k])}
+        def find(a):
+            while par[a] != a: par[a] = par[par[a]]; a = par[a]
+            return a
+        for q in F[k]:
+            for v in q[1:]: par[find(int(v))] = find(int(q[0]))
+        r = np.array([find(int(q[0])) for q in F[k]])
+        for c in np.unique(r): yield t, k[r == c]
 def pattern(R, F, T, W):
     """flattens every panel of the resting cloth without stretching it: metres across and along the thread"""
     look.clean(); P2, F2, own = [], [], []; uv = np.zeros((len(F), 4, 2))
-    for t in np.unique(T):
-        f = F[T == t]; u, inv = np.unique(f, return_inverse=True); inv = inv.reshape(f.shape); o = look.mesh(f'p{t}', R[u], inv); me = o.data; me.uv_layers.new(name='u'); bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
+    for t, ix_ in parts_(F, T):
+        f = F[ix_]; u, inv = np.unique(f, return_inverse=True); inv = inv.reshape(f.shape); o = look.mesh(f'p{t}', R[u], inv); me = o.data; me.uv_layers.new(name='u'); bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
         if t >= 2 and len(np.unique(T)) != 4 or t in (2, 3) and 4 in T: # sleeves are tubes: cut them open underneath
             e = {tuple(sorted(x.vertices[:])): x for x in me.edges}; c = R[u]; low = under(c, inv); 
             for a, b in zip(low, low[1:]):
@@ -26,7 +38,8 @@ def pattern(R, F, T, W):
         if np.median(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) < 0: A[:, 0] *= -1
         A[:, 1] += (X @ vert).mean(); x = X.reshape(-1, 3)
         if t < 2 and abs(x[:, 0].mean()) < .05: A[:, 0] -= np.median(A[np.abs(x[:, 0]) < .012, 0]) if (np.abs(x[:, 0]) < .012).any() else 0
-        uv[T == t] = A.reshape(-1, 4, 2)
+        elif t < 2: m_ = np.abs(x[:, 0]) < np.abs(x[:, 0]).min() + .012; A[:, 0] -= np.median(A[m_, 0])
+        uv[ix_] = A.reshape(-1, 4, 2)
     return uv
 def under(P, F): # a line of edges along the bottom of a sleeve, from one end to the other
     L = loops(F); L = sorted(L, key=len)[-2:]; nb = collections.defaultdict(set); e = {}
