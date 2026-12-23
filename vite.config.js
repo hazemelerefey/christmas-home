@@ -1,0 +1,4 @@
+import { defineConfig } from 'vite'; import { createHash } from 'crypto'; import { readdirSync, readFileSync } from 'fs';
+const site = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/` : '';
+if (!process.env.VITE_PREVIEW && !process.env.VITE_ASSETS) { const h = createHash('sha256'); for (const f of readdirSync('public/a').sort()) h.update(f).update(readFileSync('public/a/' + f)); process.env.VITE_ASSETS = h.digest('hex').slice(0, 10); }
+export default defineConfig({ base: './', build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1500, rollupOptions: { input: 'index.html' } }, plugins: [{ name: 'site', transformIndexHtml: s => s.replaceAll('%SITE%', site) }], server: { port: 5173, host: '127.0.0.1', proxy: { '/api': { target: 'http://127.0.0.1:8787', ws: true } } } });

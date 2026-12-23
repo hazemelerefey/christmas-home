@@ -1,0 +1,13 @@
+// Sample friends for the private copy, where a real connection isn't allowed. Same shape as the real link.
+import { WORLDS } from '../people/cast.js'; const pick = a => a[Math.floor(Math.random() * a.length)];
+export class Pretend {
+  constructor() { this.h = {}; this.pretend = 1; this.me = 'me'; this.p = []; }
+  on(k, f) { this.h[k] = f; return this; } e(k, ...a) { this.h[k]?.(...a); }
+  async connect() { this.e('status', 'on'); return true; }
+  invite() { // friends come in through the door one after another and take the free cushions
+    if (this.p.length) return; const who = [['Salma', 7, 0, 'p1'], ['Omar', 1, 1, 'p2'], ['Lina', 3, 4, 'chair']]; who.forEach(([name, w, i, seat], n) => setTimeout(() => this.arrive(name, WORLDS[w].cast[i].r, seat), 900 + n * 2600)); }
+  arrive(name, look, seat) { const id = 'f' + this.p.length, p = { id, seat, x: .1, z: 4.6, y: 0, way: [[.1, 3.0], [seat === 'chair' ? 1.2 : .3, 1.5]], v: 0 }; this.p.push(p); this.e('join', { id, name, look, s: this.s(p, 0) }); this.e('door'); const T = setInterval(() => { if (this.off) return clearInterval(T); const w = p.way[0]; if (w) { const dx = w[0] - p.x, dz = w[1] - p.z, d = Math.hypot(dx, dz), m = Math.min(d, .085); p.x += dx / (d || 1) * m; p.z += dz / (d || 1) * m; p.y = Math.atan2(-dx, -dz); if (d < .1) p.way.shift(); this.e('state', id, this.s(p, 0)); } else { clearInterval(T); this.e('state', id, this.s(p, p.seat)); this.idle(p, name); } }, 50); }
+  s(p, m) { return { x: p.x, z: p.z, y: p.y, p: 0, m, vx: 0, vz: 0 }; }
+  idle(p, name) { const lines = { Salma: ['It is so warm in here', 'Who made that tiny cottage gift?', 'Listen to the fire'], Omar: ['Hello everyone', 'I hid a wish on the tree', 'Merry Christmas'], Lina: ['This chair is mine now', 'Look at the snow outside'] }[name] || ['Hello']; let n = 0; const go = () => { if (this.off) return; const k = Math.random(); if (k < .45 && n < lines.length) { this.e('chat', p.id, lines[n++]); } else if (k < .72) this.e('act', p.id, pick(['wave', 'laugh', 'nod', 'clap', 'heart', 'cheer'])); else { const y = (Math.random() - .5) * 1.4; this.e('state', p.id, { ...this.s(p, p.seat), y: this.face(p.seat) + y, p: (Math.random() - .5) * .4 }); } setTimeout(go, 3200 + Math.random() * 6000); }; setTimeout(() => this.e('act', p.id, 'wave'), 1500); setTimeout(go, 3500); }
+  face(seat) { return this.yaw?.(seat) || 0; } state() { } act() { } chat(t) { const f = pick(this.p); if (f) setTimeout(() => this.e('chat', f.id, pick(['Ha, yes', 'I agree', 'Merry Christmas to you too', 'So cosy'])), 1600); } look() { } speaker() { } async mic() { throw new Error('The microphone works on your family link, not in this private copy.'); } close() { this.off = 1; }
+}
