@@ -11,9 +11,6 @@
       "maxDuration": 15
     },
     "api/live.js": {
-      "maxDuration": 60
-    },
-    "api/selfcheck.js": {
       "maxDuration": 300
     }
   },
